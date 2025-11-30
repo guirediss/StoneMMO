@@ -19,8 +19,11 @@ const game = {
   // Animation
   lastMoveTime: 0,
   moveInterval: 50, // milliseconds between move updates
-  animationFrame: 0,
-  animationSpeed: 0.1
+  animationFrame: 6,
+  animationSpeed: 0.1,
+  
+  // Player animation state
+  playerAnimationStates: {} // Track animation state per player
 };
 
 // Initialize the game
@@ -53,8 +56,15 @@ function init() {
 // Load all game sprites
 async function loadGameSprites() {
   console.log('Loading sprites...');
-  await spriteLoader.loadSprite('swordsman', 'src/sprites/Swordsman_lvl1_attack_without_shadow.png');
-  console.log('Sprites loaded');
+  
+  // Load sprite sheet - idle sprite
+  await spriteLoader.loadSprite('swordsman', 'src/sprites/Swordsman_lvl1_Idle_without_shadow.png');
+  
+  // Setup animations for swordsman
+  // Idle animation: standing still (slower blink - 2 fps)
+  spriteLoader.createAnimation('swordsman_idle', 'swordsman', 64, 64, 4, 5);
+  
+  console.log('✓ Sprites ready');
 }
 
 // Socket.IO event handlers
@@ -176,6 +186,19 @@ function setupUIEvents() {
       document.getElementById('setNameBtn').click();
     }
   });
+
+  // Attack button
+  document.getElementById('attackBtn').addEventListener('click', () => {
+    performAttack();
+  });
+
+  // Attack with spacebar
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+      performAttack();
+      e.preventDefault();
+    }
+  });
 }
 
 // Handle movement input
@@ -201,6 +224,32 @@ function handleMovement() {
       vy: vy
     });
     game.lastMoveTime = now;
+  }
+}
+
+// Perform attack action
+function performAttack() {
+  if (!game.localPlayer) return;
+
+  // Set player state to attacking
+  if (game.playerAnimationStates[game.playerId]) {
+    const playerState = game.playerAnimationStates[game.playerId];
+    if (playerState.state !== 'attack') {
+      playerState.state = 'attack';
+      playerState.lastStateChange = Date.now();
+      
+      // Emit attack event to server
+      if (game.socket) {
+        game.socket.emit('playerAttack', {
+          playerId: game.playerId,
+          x: game.localPlayer.x,
+          y: game.localPlayer.y
+        });
+      }
+      
+      console.log('⚔️ Attack!');
+      addChatMessage('System', `${game.localPlayer.name} used attack!`, '#ff6b6b');
+    }
   }
 }
 
@@ -306,12 +355,12 @@ function drawPlayer(player, isLocalPlayer = false) {
   const { ctx, gameConfig } = game;
   const { PLAYER_SIZE } = gameConfig;
 
-  const spriteSize = 50;
+  const spriteSize = 64;
   const spriteX = player.x - spriteSize / 2;
   const spriteY = player.y - spriteSize / 2;
 
-  // Try to draw sprite
-  const hasSprite = spriteLoader.drawSprite(ctx, 'swordsman', spriteX, spriteY, spriteSize, spriteSize);
+  // Draw animated sprite
+  const hasSprite = spriteLoader.drawAnimatedSprite(ctx, 'swordsman_idle', spriteX, spriteY, spriteSize, spriteSize);
   
   // If no sprite, draw fallback colored square
   if (!hasSprite) {
