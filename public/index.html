@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MMORPG 2D - Multiplayer Game</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <div class="game-wrapper">
+      <div class="header">
+        <h1>🎮 MMORPG 2D</h1>
+        <div class="player-info">
+          <div>Player ID: <span id="playerId">-</span></div>
+          <div>Players Online: <span id="playerCount">0</span></div>
+        </div>
+      </div>
+
+      <div class="game-area">
+        <canvas id="gameCanvas" width="1000" height="600"></canvas>
+        
+        <div class="ui-overlay">
+          <div class="controls">
+            <div class="control-section">
+              <h3>🎮 Controls</h3>
+              <p><strong>W/A/S/D</strong> or <strong>Arrow Keys</strong> to Move</p>
+              <p><strong>Enter</strong> to Chat</p>
+            </div>
+
+            <div class="control-section">
+              <label for="playerName">Player Name:</label>
+              <input type="text" id="playerName" placeholder="Enter your name" maxlength="20">
+              <button id="setNameBtn">Set Name</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="chat-section">
+        <div class="chat-header">
+          <h3>💬 Chat</h3>
+        </div>
+        <div class="chat-messages" id="chatMessages"></div>
+        <div class="chat-input-wrapper">
+          <input 
+            type="text" 
+            id="chatInput" 
+            placeholder="Type a message and press Enter..." 
+            maxlength="100"
+          >
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="spriteLoader.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
