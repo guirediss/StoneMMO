@@ -1,4 +1,3 @@
-// Game configuration and state
 const game = {
   playerId: null,
   playerName: 'Player',
@@ -13,63 +12,39 @@ const game = {
   canvas: null,
   ctx: null,
   
-  // Socket
   socket: null,
   
-  // Animation
   lastMoveTime: 0,
   moveInterval: 50, // milliseconds between move updates
   animationFrame: 6,
   animationSpeed: 0.1,
   
-  // Player animation state
-  playerAnimationStates: {} // Track animation state per player
+  playerAnimationStates: {},
+  lastAttackTime: 0,
+  attackCooldown: 600 // milliseconds between attacks
 };
 
-// Initialize the game
 function init() {
-  console.log('Initializing game...');
-  
-  // Setup canvas
   game.canvas = document.getElementById('gameCanvas');
   game.ctx = game.canvas.getContext('2d');
   
-  // Load sprites
   loadGameSprites().then(() => {
-    // Setup Socket.IO connection
     game.socket = io();
     setupSocketEvents();
-    
-    // Setup keyboard input
     setupKeyboardInput();
-    
-    // Setup UI events
     setupUIEvents();
-    
-    // Start game loop
     gameLoop();
-    
-    console.log('Game initialized!');
   });
 }
 
-// Load all game sprites
 async function loadGameSprites() {
-  console.log('Loading sprites...');
-  
-  // Load sprite sheet - idle sprite
-  await spriteLoader.loadSprite('swordsman', 'src/sprites/Swordsman_lvl1_Idle_without_shadow.png');
-  
-  // Setup animations for swordsman
-  // Idle animation: standing still (slower blink - 2 fps)
-  spriteLoader.createAnimation('swordsman_idle', 'swordsman', 64, 64, 4, 5);
-  
-  console.log('✓ Sprites ready');
+  await spriteLoader.loadSprite('swordsman_idle', 'src/sprites/Swordsman_lvl1_Idle_without_shadow.png');
+  await spriteLoader.loadSprite('swordsman_attack', 'src/sprites/Swordsman_lvl1_attack_without_shadow.png');
+  spriteLoader.createAnimation('swordsman_idle', 'swordsman_idle', 64, 64, 4, 5);
+  spriteLoader.createAnimation('swordsman_attack', 'swordsman_attack', 64, 64, 8, 12);
 }
 
-// Socket.IO event handlers
 function setupSocketEvents() {
-  // Player initialization
   game.socket.on('playerInit', (data) => {
     game.playerId = data.playerId;
     game.gameConfig = data.gameConfig;
@@ -78,21 +53,16 @@ function setupSocketEvents() {
     
     document.getElementById('playerId').textContent = game.playerId;
     document.getElementById('playerName').value = game.localPlayer.name;
-    
-    console.log('Player initialized:', game.playerId);
   });
 
-  // Receive all existing players
   game.socket.on('playersUpdate', (data) => {
     data.players.forEach(player => {
       game.players[player.id] = player;
     });
     
     updatePlayerCount();
-    console.log('Players updated:', Object.keys(game.players).length);
   });
 
-  // New player joined
   game.socket.on('playerJoined', (data) => {
     game.players[data.player.id] = data.player;
     updatePlayerCount();
@@ -100,7 +70,6 @@ function setupSocketEvents() {
     console.log('Player joined:', data.player.id);
   });
 
-  // Player position update
   game.socket.on('playerPositionUpdate', (data) => {
     if (game.players[data.playerId]) {
       game.players[data.playerId].x = data.x;
@@ -110,23 +79,19 @@ function setupSocketEvents() {
     }
   });
 
-  // Player left
   game.socket.on('playerLeft', (data) => {
     if (game.players[data.playerId]) {
       const playerName = game.players[data.playerId].name;
       delete game.players[data.playerId];
       updatePlayerCount();
       addChatMessage('System', `${playerName} left the game.`);
-      console.log('Player left:', data.playerId);
     }
   });
 
-  // Chat message received
   game.socket.on('chatMessageBroadcast', (data) => {
     addChatMessage(data.playerName, data.text, data.playerColor);
   });
 
-  // Player name changed
   game.socket.on('playerNameChanged', (data) => {
     if (game.players[data.playerId]) {
       game.players[data.playerId].name = data.name;
@@ -134,7 +99,19 @@ function setupSocketEvents() {
     }
   });
 
-  // Connection events
+  game.socket.on('playerAttack', (data) => {
+    if (game.players[data.playerId]) {
+      if (!game.playerAnimationStates[data.playerId]) {
+        game.playerAnimationStates[data.playerId] = {
+          state: 'idle',
+          lastStateChange: Date.now()
+        };
+      }
+      game.playerAnimationStates[data.playerId].state = 'attack';
+      game.playerAnimationStates[data.playerId].lastStateChange = Date.now();
+    }
+  });
+
   game.socket.on('connect', () => {
     console.log('Connected to server');
   });
@@ -149,12 +126,14 @@ function setupSocketEvents() {
   });
 }
 
-// Keyboard input setup
 function setupKeyboardInput() {
   document.addEventListener('keydown', (e) => {
     game.keys[e.key.toLowerCase()] = true;
-    
-    // Handle Enter for chat
+    if (e.key === ' ' || e.code === 'Space') {
+      performAttack();
+      e.preventDefault();
+    }
+
     if (e.key === 'Enter') {
       const chatInput = document.getElementById('chatInput');
       if (document.activeElement === chatInput) {
@@ -169,7 +148,6 @@ function setupKeyboardInput() {
   });
 }
 
-// UI events setup
 function setupUIEvents() {
   document.getElementById('setNameBtn').addEventListener('click', () => {
     const nameInput = document.getElementById('playerName');
@@ -187,12 +165,14 @@ function setupUIEvents() {
     }
   });
 
-  // Attack button
   document.getElementById('attackBtn').addEventListener('click', () => {
     performAttack();
   });
 
-  // Attack with spacebar
+  document.getElementById('attackBtn').addEventListener('click', () => {
+    performAttack();
+  });
+
   document.addEventListener('keydown', (e) => {
     if (e.code === 'Space') {
       performAttack();
@@ -201,7 +181,6 @@ function setupUIEvents() {
   });
 }
 
-// Handle movement input
 function handleMovement() {
   if (!game.localPlayer || !game.socket) return;
 
@@ -210,13 +189,11 @@ function handleMovement() {
   let vy = 0;
   const speed = game.gameConfig.PLAYER_SPEED || 5;
 
-  // Check directional keys
   if (keys['w'] || keys['arrowup']) vy -= speed;
   if (keys['s'] || keys['arrowdown']) vy += speed;
   if (keys['a'] || keys['arrowleft']) vx -= speed;
   if (keys['d'] || keys['arrowright']) vx += speed;
 
-  // Only send movement if there's actual movement and enough time has passed
   const now = Date.now();
   if ((vx !== 0 || vy !== 0) && now - game.lastMoveTime > game.moveInterval) {
     game.socket.emit('playerMove', {
@@ -227,33 +204,34 @@ function handleMovement() {
   }
 }
 
-// Perform attack action
 function performAttack() {
-  if (!game.localPlayer) return;
+  if (!game.localPlayer || !game.socket) return;
 
-  // Set player state to attacking
-  if (game.playerAnimationStates[game.playerId]) {
-    const playerState = game.playerAnimationStates[game.playerId];
-    if (playerState.state !== 'attack') {
-      playerState.state = 'attack';
-      playerState.lastStateChange = Date.now();
-      
-      // Emit attack event to server
-      if (game.socket) {
-        game.socket.emit('playerAttack', {
-          playerId: game.playerId,
-          x: game.localPlayer.x,
-          y: game.localPlayer.y
-        });
-      }
-      
-      console.log('⚔️ Attack!');
-      addChatMessage('System', `${game.localPlayer.name} used attack!`, '#ff6b6b');
-    }
+  const now = Date.now();
+  if (now - game.lastAttackTime < game.attackCooldown) {
+    return;
   }
+
+  game.lastAttackTime = now;
+
+  if (!game.playerAnimationStates[game.playerId]) {
+    game.playerAnimationStates[game.playerId] = {
+      state: 'idle',
+      lastStateChange: Date.now()
+    };
+  }
+
+  const playerState = game.playerAnimationStates[game.playerId];
+  playerState.state = 'attack';
+  playerState.lastStateChange = Date.now();
+  
+  game.socket.emit('playerAttack', {
+    playerId: game.playerId,
+    x: game.localPlayer.x,
+    y: game.localPlayer.y
+  });
 }
 
-// Send chat message
 function sendChatMessage() {
   const chatInput = document.getElementById('chatInput');
   const message = chatInput.value.trim();
@@ -266,7 +244,6 @@ function sendChatMessage() {
   }
 }
 
-// Add message to chat display
 function addChatMessage(playerName, text, color = '#667eea') {
   const chatMessages = document.getElementById('chatMessages');
   const messageElement = document.createElement('div');
@@ -284,47 +261,36 @@ function addChatMessage(playerName, text, color = '#667eea') {
   messageElement.appendChild(nameSpan);
   messageElement.appendChild(textSpan);
   chatMessages.appendChild(messageElement);
-
-  // Auto-scroll to bottom
   chatMessages.scrollTop = chatMessages.scrollHeight;
 
-  // Keep only last 50 messages
   while (chatMessages.children.length > 50) {
     chatMessages.removeChild(chatMessages.firstChild);
   }
 }
 
-// Update player count display
 function updatePlayerCount() {
   document.getElementById('playerCount').textContent = Object.keys(game.players).length;
 }
 
-// Render the game
 function render() {
   if (!game.ctx || !game.gameConfig.WIDTH) return;
 
   const { ctx, canvas, players, gameConfig } = game;
   const { WIDTH, HEIGHT, PLAYER_SIZE } = gameConfig;
 
-  // Clear canvas with dark background
   ctx.fillStyle = '#2a2a3e';
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
-
-  // Draw grid (optional, helps with positioning)
   drawGrid();
 
-  // Draw all players
   Object.values(players).forEach(player => {
     drawPlayer(player);
   });
 
-  // Draw local player on top with highlight
   if (game.localPlayer) {
     drawPlayer(game.localPlayer, true);
   }
 }
 
-// Draw grid pattern on canvas
 function drawGrid() {
   const { ctx, gameConfig } = game;
   const { WIDTH, HEIGHT } = gameConfig;
@@ -333,7 +299,6 @@ function drawGrid() {
   ctx.strokeStyle = 'rgba(102, 126, 234, 0.1)';
   ctx.lineWidth = 0.5;
 
-  // Draw vertical lines
   for (let x = 0; x < WIDTH; x += gridSize) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
@@ -341,7 +306,6 @@ function drawGrid() {
     ctx.stroke();
   }
 
-  // Draw horizontal lines
   for (let y = 0; y < HEIGHT; y += gridSize) {
     ctx.beginPath();
     ctx.moveTo(0, y);
@@ -350,7 +314,6 @@ function drawGrid() {
   }
 }
 
-// Draw a single player
 function drawPlayer(player, isLocalPlayer = false) {
   const { ctx, gameConfig } = game;
   const { PLAYER_SIZE } = gameConfig;
@@ -359,10 +322,23 @@ function drawPlayer(player, isLocalPlayer = false) {
   const spriteX = player.x - spriteSize / 2;
   const spriteY = player.y - spriteSize / 2;
 
-  // Draw animated sprite
-  const hasSprite = spriteLoader.drawAnimatedSprite(ctx, 'swordsman_idle', spriteX, spriteY, spriteSize, spriteSize);
-  
-  // If no sprite, draw fallback colored square
+
+  if (game.playerAnimationStates[player.id]) {
+    const playerState = game.playerAnimationStates[player.id];
+    const timeSinceStateChange = Date.now() - playerState.lastStateChange;
+      let animationName = 'swordsman_idle';
+
+    if (playerState.state === 'attack' && timeSinceStateChange < 670) {
+      animationName = 'swordsman_attack';
+    } else if (playerState.state === 'attack') {
+      playerState.state = 'idle';
+      animationName = 'swordsman_idle';
+    } else {
+      animationName = 'swordsman_idle';
+    }
+  }
+
+  const hasSprite = spriteLoader.drawAnimatedSprite(ctx, animationName, spriteX, spriteY, spriteSize, spriteSize);
   if (!hasSprite) {
     ctx.fillStyle = player.color;
     ctx.fillRect(
@@ -373,7 +349,6 @@ function drawPlayer(player, isLocalPlayer = false) {
     );
   }
 
-  // Draw border
   ctx.strokeStyle = isLocalPlayer ? '#00ff00' : '#fff';
   ctx.lineWidth = isLocalPlayer ? 3 : 2;
   ctx.strokeRect(
@@ -382,14 +357,11 @@ function drawPlayer(player, isLocalPlayer = false) {
     PLAYER_SIZE,
     PLAYER_SIZE
   );
-
-  // Draw player name
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 12px Arial';
   ctx.textAlign = 'center';
   ctx.fillText(player.name, player.x, player.y - PLAYER_SIZE / 2 - 10);
 
-  // Draw velocity indicator (optional)
   if (player.vx !== 0 || player.vy !== 0) {
     ctx.strokeStyle = 'rgba(102, 126, 234, 0.5)';
     ctx.lineWidth = 1;
@@ -403,17 +375,10 @@ function drawPlayer(player, isLocalPlayer = false) {
   }
 }
 
-// Main game loop
 function gameLoop() {
-  // Handle input
   handleMovement();
-
-  // Render
   render();
-
-  // Continue loop
   requestAnimationFrame(gameLoop);
 }
 
-// Start the game when the page loads
 document.addEventListener('DOMContentLoaded', init);

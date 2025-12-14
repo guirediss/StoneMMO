@@ -120,6 +120,21 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Handle player attack
+  socket.on('playerAttack', (data) => {
+    if (gameState.players[playerId]) {
+      // Broadcast attack event to all clients
+      io.emit('playerAttack', {
+        playerId: playerId,
+        x: data.x,
+        y: data.y,
+        timestamp: Date.now()
+      });
+      
+      console.log(`⚔️ ${gameState.players[playerId].name} attacked!`);
+    }
+  });
+
   // Handle disconnection
   socket.on('disconnect', () => {
     console.log('Player disconnected:', socket.id);
